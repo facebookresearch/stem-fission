@@ -20,6 +20,7 @@ from stem_fission import MODELS, QUALITY, StemSeparator, cli
 from stem_fission.audio import load_audio, save_wav
 from stem_fission.encoder import AudioEncoder, EncoderConfig
 from stem_fission.pipeline import CHUNK_LENGTH
+from stem_fission.rotary import apply_rotary, rotary_embedding
 from stem_fission.separator import HOP_LENGTH, SAMPLE_RATE, Separator, SeparatorConfig
 
 ENCODER = EncoderConfig(dim=128, depth=1, heads=2)
@@ -75,6 +76,42 @@ class Counter(nn.Module):
     def forward(self, mixture: Tensor, features: None, passes: int) -> Tensor:
         self.chunks += 1
         return torch.full_like(mixture, self.chunks).unsqueeze(1)
+
+
+class RotaryTest(unittest.TestCase):
+    def test_embedding_is_on_the_unit_circle(self) -> None:
+        angles = torch.tensor([[0.0, 1.0, -2.0], [3.0, 0.5, -0.25]])
+        rotary = rotary_embedding(angles)
+        torch.testing.assert_close(rotary.abs(), torch.ones_like(angles))
+        torch.testing.assert_close(rotary.imag, angles.sin())
+        torch.testing.assert_close(rotary.real, angles.cos())
+
+    def test_quarter_turn_rotates_pairs_by_ninety_degrees(self) -> None:
+        angles = torch.full((1, 2), torch.pi / 2)
+        x = torch.tensor([[[1.0, 0.0, 0.0, 1.0]]])
+        # Each adjacent pair rotates by +90 degrees: (1, 0) goes to (0, 1) and
+        # (0, 1) goes to (-1, 0).
+        expected = torch.tensor([[[0.0, 1.0, -1.0, 0.0]]])
+        torch.testing.assert_close(apply_rotary(x, rotary_embedding(angles)), expected)
+
+    def test_zero_angle_is_the_identity(self) -> None:
+        x = torch.randn(2, 3, 8)
+        rotary = rotary_embedding(torch.zeros(3, 4))
+        torch.testing.assert_close(apply_rotary(x, rotary), x)
+
+    def test_rotation_preserves_norms(self) -> None:
+        torch.manual_seed(0)
+        x = torch.randn(2, 5, 16)
+        rotary = rotary_embedding(torch.randn(5, 8))
+        rotated = apply_rotary(x, rotary)
+        torch.testing.assert_close(rotated.norm(dim=-1), x.norm(dim=-1), rtol=1e-5, atol=1e-5)
+
+    def test_output_dtype_and_shape_match_the_input(self) -> None:
+        x = torch.randn(4, 6, dtype=torch.float64)
+        rotary = rotary_embedding(torch.zeros(1, 3, dtype=torch.float64))
+        rotated = apply_rotary(x, rotary)
+        self.assertEqual(rotated.shape, x.shape)
+        self.assertEqual(rotated.dtype, x.dtype)
 
 
 class SeparatorTest(unittest.TestCase):
