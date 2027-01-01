@@ -313,6 +313,16 @@ class CommandLineTest(unittest.TestCase):
             self.run_cli(self.directory / "missing.wav")
         self.from_pretrained.assert_not_called()
 
+    def test_rejects_stems_of_another_model_before_loading_it(self) -> None:
+        song = self.directory / "song.wav"
+        save_wav(song, self.song, 44100)
+        for model, stem in (("v1-Large", "reverb"), ("dereverb-v1-Large", "drums")):
+            with self.subTest(model):
+                with self.assertRaises(SystemExit):
+                    self.run_cli(song, "--model", model, "--stems", "vocals", stem)
+                self.assertIn(f"{model} separates", self.stderr.getvalue())
+                self.from_pretrained.assert_not_called()
+
     def test_rejects_dot_and_parent_directory_stems(self) -> None:
         for name in ("..wav", "...wav"):
             with self.subTest(name):
