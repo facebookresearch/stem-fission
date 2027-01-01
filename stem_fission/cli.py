@@ -33,6 +33,9 @@ def main() -> None:
     parser.add_argument("--weights-dir", type=Path, help="where weights are read from and downloaded to")
     parser.add_argument("--device", help="PyTorch device (default: cuda if available, otherwise cpu)")
     args = parser.parse_args()
+    if args.stems and (unknown := set(args.stems) - set(MODELS[args.model].stems)):
+        stems = ", ".join(MODELS[args.model].stems)
+        parser.error(f"{args.model} separates {stems}, not {', '.join(sorted(unknown))}")
     if len({song.stem for song in args.songs}) < len(args.songs):
         parser.error("songs must have distinct file names, ignoring extensions")
     for song in args.songs:
